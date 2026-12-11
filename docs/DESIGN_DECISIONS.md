@@ -70,6 +70,7 @@ The function `huntington_hill(shares, total_seats)`. It takes vote totals and a 
 - **Every party with votes starts with 1 seat.** That is the rule of the method. It also means a tiny party is never left with zero.
 - **Priority score = votes ÷ √(n × (n+1)).** The square root of `n × (n+1)` is the **geometric mean** of `n` and `n+1`. It is what makes this method "Huntington-Hill" and not one of its cousins (Webster uses `n + 0.5`, Jefferson uses `n + 1`).
 - **A heap picks the winner of each seat.** A **heap** is a structure that always hands back the biggest item quickly. Each seat costs about `log(parties)` steps instead of checking every party. Total work is roughly `(parties + seats) × log(parties)`.
+- **Comparisons are exact.** The heap stores `votes² / (n × (n + 1))` as a rational number. That has the same order as the square-root formula, and it does not let binary rounding turn a tie into a win. `86 / √2` and `3010 / √(49 × 50)` are the same number; the float version used to give the tied seat to the wrong party.
 - **Ties go to the name that sorts first.** Ties are rare, but a rule is needed so the result is always the same for the same input.
 
 ### What it costs
@@ -130,8 +131,8 @@ It is the simplest complete path: input → math → encrypted file. It is also 
 - **A fresh key per run.** Simple and safe from nonce reuse, at the cost of a new `key.bin` every time.
 
 ### What it costs
-- No input validation (the web app has some; see section 6).
-- `key.bin` handling, as above.
+- Bad CSV rows, repeated names, and negative votes are rejected. The web app's 1,000-seat cap is not applied here, so a huge seat count still runs for as long as the loop takes.
+- `key.bin` is created with owner-only permissions on Unix. It is still stored next to the results, as above.
 
 ---
 
@@ -148,7 +149,7 @@ It is the smallest well-known Python web framework. One file can serve a page an
 
 ### What it costs (be upfront about these)
 - **It does not encrypt.** The page says so.
-- **It is not safe on the internet.** It has no login and no cap on the seat count (a huge number makes the server loop for minutes). It also inserts party names into the page without escaping them, so a crafted CSV could run JavaScript. And `python -m src.app` starts in debug mode.
+- **It is not safe on the internet.** It has no login. The upload endpoint refuses more than 1,000 seats, and the page escapes party names before inserting them. `python -m src.app` starts with the debugger off unless `FLASK_DEBUG=1`. It is still the Flask development server, with no authentication.
 - That is why the public demo is **not** this app (section 7).
 
 ---
@@ -162,7 +163,7 @@ It is the smallest well-known Python web framework. One file can serve a page an
 Bad input should give a clear message, not a crash or a silly answer.
 
 ### What it costs
-Only the web app calls `validate_csv_data()`, and nothing calls `validate_seats_allocation()` yet. Wiring both in is part of roadmap item 3.
+The web app calls both. `validate_seats_allocation()` caps a request at 1,000 seats and requires one seat per party with votes. The command-line tool rejects bad rows in the parser instead of calling these functions, and it does not use the 1,000-seat cap.
 
 ---
 
@@ -217,7 +218,7 @@ In both fields, "looks right" is not good enough. Seat math can be off by one se
 The old page claimed "200,000+ ballots per second". That number meant nothing: the algorithm never sees ballots, only one total per party. The benchmark replaces claims with measurements.
 
 ### What it shows
-- The 2020 House takes about 122 µs (millionths of a second).
+- The 2020 House took about 122 µs (millionths of a second) on the machine named in the README, before comparisons were made exact. Exact comparisons are slower. Run `scripts/benchmark.py` for a number on the machine in front of you.
 - Time depends on parties and seats, **not votes**: multiplying every vote count by 1,000 barely changes it.
 - Numbers come with the machine, Python version and method (median of 7 runs), so anyone can repeat them.
 
@@ -240,8 +241,8 @@ Being upfront about weaknesses is part of the design. A security project that hi
 
 1. **Key next to data** → read the key from an environment variable or the OS keyring.
 2. **Web app does not encrypt** → encrypt in `upload()` too.
-3. **Web app not hardened** → cap seats, escape names, turn off debug, use a production server (for example gunicorn).
-4. **Old dependencies** (`cryptography` 41.0.7 and Flask 3.0.0 have published advisories) → upgrade and add an automatic dependency audit to CI.
+3. **Web app not fully hardened** → the upload cap, name escaping, and debug-off default are in place. Still needed: a production server (for example gunicorn) and authentication if it is ever exposed.
+4. **Dependency audit in CI** → `cryptography` and Flask are pinned to current releases. An automatic audit on every push is still open.
 5. **No proof of authorship** → sign results with a digital signature.
 
 ---
@@ -267,7 +268,7 @@ It reproduces the official 2020 House apportionment exactly, and passes property
 A test feeds the same 300 random elections to both and requires identical results. Another makes the browser decrypt a Python-made file.
 
 **Why is the public demo static instead of the Flask app?**
-The Flask app has known weaknesses (no seat cap, no name escaping, debug mode). A static page has no server to attack, costs nothing, and keeps visitors' data on their own machine.
+The Flask app is a local development server with no login. A static page has no server to attack, costs nothing, and keeps visitors' data on their own machine.
 
 **What would you fix first?**
 Key handling. Encryption is only as strong as where the key is kept.

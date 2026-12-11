@@ -35,6 +35,9 @@ def test_js_port_matches_python_on_300_random_elections():
         rows = [[f"P{i}", rng.randint(0 if i else 1, top)] for i in range(parties)]
         positive = sum(1 for _, v in rows if v > 0)
         cases.append({"rows": rows, "total": rng.randint(positive, positive + 2000)})
+    # 86/sqrt(2) == 3010/sqrt(49*50). Float rounding used to award the tied seat to B.
+    cases.append({"rows": [["A", 86], ["B", 3010]], "total": 51})
+    cases.append({"rows": [["Z", 86], ["M", 3010]], "total": 51})
 
     page = (ROOT / "public" / "index.html").read_text(encoding="utf-8")
     core = re.search(r'<script id="apportion-core">(.*?)</script>', page, re.S).group(1)

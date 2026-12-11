@@ -1,77 +1,118 @@
-import heapq  # For priority queue (efficient O(log n) operations)
-import math   # For sqrt; consider decimal for high precision in large datasets
-import csv    # For scalable CSV reading; handles large files without loading all at once
+"""Huntington-Hill apportionment and CSV parsing."""
+
+import csv
+import heapq
+import io
+import re
+from fractions import Fraction
+
+# ASCII digits only. str.isdigit() is True for characters such as "²".
+_DIGITS = re.compile(r"[0-9]+")
+
 
 def huntington_hill(shares: dict[str, int], total_seats: int) -> dict[str, int]:
     """
-    Implements Huntington-Hill apportionment for fair seat allocation.
-    
-    Args:
-        shares: Dict of group names to vote shares (e.g., {'Party A': 33000}).
-        total_seats: Total seats to allocate (must be positive int).
-    
-    Returns:
-        Dict of group names to allocated seats.
-    
-    Nuances: Handles zero shares gracefully; scales to 200k+ votes via heap.
-    Raises ValueError on invalid inputs.
+    Allocate `total_seats` by the Huntington-Hill method.
+
+    Every group with at least one vote starts with one seat. Each remaining
+    seat goes to the group with the highest priority
+
+        votes / sqrt(n * (n + 1))
+
+    where `n` is the number of seats that group holds. Comparisons use the
+    squared form votes² / (n * (n + 1)), which ranks groups the same way and
+    does not round. An exact tie goes to the name that sorts first.
+
+    Raises:
+        ValueError: seats are not a positive integer, a vote count is not a
+            non-negative integer, nobody has any votes, or there are fewer
+            seats than groups that must receive one.
     """
-    if total_seats <= 0:
-        raise ValueError("Total seats must be positive.")
+    if isinstance(total_seats, bool) or not isinstance(total_seats, int) or total_seats <= 0:
+        raise ValueError("Total seats must be a positive integer.")
     if not shares:
         return {}
-    
-    # Step 1: Initialize allocations (start with 0 or 1 for non-zero shares)
-    allocations = {group: 0 for group in shares}
-    remaining_seats = total_seats
-    pq = []  # Max-heap (use negative priorities)
-    
+
     for group, share in shares.items():
-        if share > 0:
-            allocations[group] = 1
-            remaining_seats -= 1
-            if remaining_seats < 0:
-                raise ValueError("Not enough seats for initial allocation.")
-            priority = - (share / math.sqrt(1 * 2))
-            heapq.heappush(pq, (priority, group))
-    
-    # Step 2: Allocate remaining seats to highest priority
-    while remaining_seats > 0:
-        if not pq:
-            break  # No more eligible groups
-        priority, group = heapq.heappop(pq)
+        if isinstance(share, bool) or not isinstance(share, int) or share < 0:
+            raise ValueError(
+                f"Invalid vote count for {group}: must be a non-negative integer."
+            )
+
+    eligible = [(group, share) for group, share in shares.items() if share > 0]
+    if not eligible:
+        raise ValueError("No groups with votes to receive seats.")
+    if len(eligible) > total_seats:
+        raise ValueError(
+            f"Need at least {len(eligible)} seats: every group with votes gets one."
+        )
+
+    allocations = {group: 0 for group in shares}
+    pq: list[tuple[Fraction, str]] = []
+    for group, share in eligible:
+        allocations[group] = 1
+        # Priority of the next seat. Negated because heapq is a min-heap.
+        heapq.heappush(pq, (-Fraction(share * share, 2), group))
+
+    remaining = total_seats - len(eligible)
+    while remaining > 0:
+        _, group = heapq.heappop(pq)
         allocations[group] += 1
-        new_seats = allocations[group]
-        new_priority = - (shares[group] / math.sqrt(new_seats * (new_seats + 1)))
-        heapq.heappush(pq, (new_priority, group))
-        remaining_seats -= 1
-    
+        held = allocations[group]
+        share = shares[group]
+        heapq.heappush(pq, (-Fraction(share * share, held * (held + 1)), group))
+        remaining -= 1
+
     return allocations
 
-def read_shares_from_csv(file_path: str) -> dict[str, int]:
+
+def parse_shares(text: str) -> dict[str, int]:
     """
-    Reads vote shares from CSV (scalable for large files).
-    
-    Args:
-        file_path: Path to CSV (headers: Group,Votes).
-    
-    Returns:
-        Dict of group to votes.
-    
-    Nuances: Skips invalid rows; assumes int votes.
+    Parse a Group,Votes table.
+
+    A header row is skipped only when the first non-empty row's second column
+    is not a whole number. Blank lines are ignored. Any other malformed row,
+    empty name, or repeated name is an error: dropping it would change the
+    seat totals without warning.
     """
-    shares = {}
-    with open(file_path, 'r') as f:
-        reader = csv.reader(f)
-        next(reader, None)  # Skip header if present
-        for row in reader:
-            if len(row) == 2:
-                try:
-                    shares[row[0]] = int(row[1])
-                except ValueError:
-                    pass  # Skip invalid rows
+    if text.startswith("\ufeff"):
+        text = text[1:]
+
+    shares: dict[str, int] = {}
+    seen_record = False
+    for line_no, row in enumerate(csv.reader(io.StringIO(text)), start=1):
+        if not row or all(not cell.strip() for cell in row):
+            continue
+        if len(row) != 2:
+            raise ValueError(f'Line {line_no}: expected "Group,Votes".')
+        name = row[0].strip()
+        raw = row[1].strip()
+        if not seen_record and not _DIGITS.fullmatch(raw):
+            seen_record = True
+            continue
+        seen_record = True
+        if not name:
+            raise ValueError(f"Line {line_no}: group name is empty.")
+        if "\n" in name or "\r" in name:
+            raise ValueError(f"Line {line_no}: group name cannot contain a line break.")
+        if not _DIGITS.fullmatch(raw):
+            raise ValueError(
+                f"Line {line_no}: votes must be a whole number of 0 or more."
+            )
+        if name in shares:
+            raise ValueError(f'Line {line_no}: "{name}" appears twice.')
+        shares[name] = int(raw)
+
+    if not shares:
+        raise ValueError("No data rows found.")
     return shares
 
-# Example: Demo heuristics with 27 seats
-# shares = {'Party A': 33000, 'Party B': 40000, 'Party C': 26000}
-# print(huntington_hill(shares, 27))  # {'Party A': 9, 'Party B': 11, 'Party C': 7}
+
+def read_shares_from_csv(file_path: str) -> dict[str, int]:
+    """Read a UTF-8 Group,Votes file. See parse_shares()."""
+    try:
+        with open(file_path, "r", encoding="utf-8-sig", newline="") as handle:
+            text = handle.read()
+    except UnicodeDecodeError as exc:
+        raise ValueError("CSV must be UTF-8.") from exc
+    return parse_shares(text)

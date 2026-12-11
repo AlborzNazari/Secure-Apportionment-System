@@ -85,6 +85,18 @@ test('zero-vote groups get no seats', () => {
   assert.deepEqual({ ...huntingtonHill([['A', 900], ['B', 100], ['Z', 0]], 10) }, { A: 9, B: 1, Z: 0 });
 });
 
+test('exact tie is not lost to float rounding', () => {
+  // 86/sqrt(2) equals 3010/sqrt(49*50) exactly. Float division makes the
+  // larger party look strictly ahead, so the tied seat would go to the wrong group.
+  assert.deepEqual({ ...huntingtonHill([['A', 86], ['B', 3010]], 51) }, { A: 2, B: 49 });
+  assert.deepEqual({ ...huntingtonHill([['Z', 86], ['M', 3010]], 51) }, { Z: 1, M: 50 });
+});
+
+test('rejects an election where nobody has votes', () => {
+  assert.throws(() => huntingtonHill([['A', 0], ['B', 0]], 5), /votes/);
+  assert.throws(() => huntingtonHill([['A', -1]], 1), /whole number/);
+});
+
 test('rejects bad seat counts', () => {
   assert.throws(() => huntingtonHill([['A', 1], ['B', 1], ['C', 1]], 2), /at least 3 seats/);
   assert.throws(() => huntingtonHill([['A', 1]], 0), /positive/);

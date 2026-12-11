@@ -197,7 +197,7 @@
   <div class="stats">
     <div class="stat"><span class="stat-num">435 / 435</span><span class="stat-label">2020 U.S. House seats reproduced exactly</span></div>
     <div class="stat"><span class="stat-num">122 µs</span><span class="stat-label">to apportion the House (50 states, 435 seats)</span></div>
-    <div class="stat"><span class="stat-num">403</span><span class="stat-label">automated tests (Python + JavaScript)</span></div>
+    <div class="stat"><span class="stat-num">440</span><span class="stat-label">automated tests (Python + JavaScript)</span></div>
     <div class="stat"><span class="stat-num">0</span><span class="stat-label">tampered files accepted in tests</span></div>
   </div>
 
@@ -327,7 +327,7 @@
       <h2>Tests and benchmark</h2>
     </div>
     <div class="prose">
-      <p><strong>403 automated tests</strong> run on GitHub Actions for every push (Python 3.10–3.13 and Node.js). 392 are Python tests and 11 are JavaScript tests. They check that:</p>
+      <p><strong>440 automated tests</strong> run on GitHub Actions for every push (Python 3.10–3.13 and Node.js). 427 are Python tests and 13 are JavaScript tests. They check that:</p>
       <ul>
         <li>The result matches the official <a href="https://www2.census.gov/programs-surveys/decennial/2020/data/apportionment/apportionment-2020-table01.xlsx" target="_blank" rel="noopener">2020 Census apportionment</a> for all 50 states.</li>
         <li>Seats always add up to the total.</li>
@@ -351,7 +351,7 @@
       </table>
     </div>
     <div class="prose" style="margin-top:14px;">
-      <p>Time grows with the number of seats and parties, not with the number of votes.</p>
+      <p>Time grows with the number of seats and parties, not with the number of votes. These timings were measured before seat comparisons were switched to exact integer arithmetic, which does the same ranking without float rounding and takes longer.</p>
     </div>
   </section>
 
@@ -363,8 +363,8 @@
     <ol class="roadmap prose">
       <li>Keep the key out of the results folder: read it from an environment variable or the OS keyring.</li>
       <li>Encrypt results in the web app, not only the command-line tool.</li>
-      <li>Harden the web app: cap the seat count, escape party names, turn off debug mode, use a production server.</li>
-      <li>Upgrade <code>cryptography</code> and Flask, and run a dependency audit in CI.</li>
+      <li>Serve the web app with a production server. The upload cap, name escaping, and debug-off default are in place. There is still no login.</li>
+      <li>Run a dependency audit in CI. <code>cryptography</code> and Flask are pinned to current releases.</li>
       <li>Sign results so readers can check who produced them.</li>
     </ol>
   </section>
@@ -420,25 +420,37 @@ var ApportionCore = (function () {
 
   // Same rules as huntington_hill(): parties with votes start at 1 seat, zero-vote
   // parties get 0, the highest votes / sqrt(n(n+1)) wins each next seat, and an
-  // exact tie goes to the name that sorts first.
+  // exact tie goes to the name that sorts first. The comparison uses
+  // votes² / (n(n+1)), which has the same order as the square-root form and
+  // does not round a tie into a false winner.
+  function outranks(candidate, seats, leader) {
+    var cn = seats[candidate[0]], ln = seats[leader[0]];
+    var left = BigInt(candidate[1]) * BigInt(candidate[1]) * BigInt(ln) * BigInt(ln + 1);
+    var right = BigInt(leader[1]) * BigInt(leader[1]) * BigInt(cn) * BigInt(cn + 1);
+    if (left > right) return true;
+    if (left < right) return false;
+    return candidate[0] < leader[0];
+  }
+
   function huntingtonHill(rows, totalSeats) {
     if (!Number.isInteger(totalSeats) || totalSeats <= 0) throw new Error('Total seats must be a positive whole number.');
     if (totalSeats > MAX_SEATS) throw new Error('At most ' + MAX_SEATS + ' seats in the demo.');
+    if (!rows || rows.length === 0) return {};
     var seats = {};
     var eligible = [];
     rows.forEach(function (r) {
+      if (!Number.isSafeInteger(r[1]) || r[1] < 0) throw new Error('Vote counts must be whole numbers of 0 or more.');
       seats[r[0]] = 0;
       if (r[1] > 0) { seats[r[0]] = 1; eligible.push(r); }
     });
+    if (eligible.length === 0) throw new Error('No groups with votes to receive seats.');
     if (eligible.length > totalSeats) throw new Error('Need at least ' + eligible.length + ' seats: every group with votes gets one.');
     for (var left = totalSeats - eligible.length; left > 0; left--) {
-      var best = null, bestP = -1;
-      for (var j = 0; j < eligible.length; j++) {
-        var name = eligible[j][0], n = seats[name];
-        var p = eligible[j][1] / Math.sqrt(n * (n + 1));
-        if (p > bestP || (p === bestP && name < best)) { best = name; bestP = p; }
+      var best = 0;
+      for (var j = 1; j < eligible.length; j++) {
+        if (outranks(eligible[j], seats, eligible[best])) best = j;
       }
-      seats[best] += 1;
+      seats[eligible[best][0]] += 1;
     }
     return seats;
   }
