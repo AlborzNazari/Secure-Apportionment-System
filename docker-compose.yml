@@ -35,19 +35,13 @@ services:
 
     # Environment variables — override the Dockerfile defaults here.
     # NEVER commit real secrets to this file.
-    # For production, use Docker secrets or a .env file (see below).
+    # The app does not read ENCRYPTION_KEY, so no env file is mounted.
     environment:
       FLASK_ENV: development          # Switch to 'production' for staging/prod
       FLASK_DEBUG: 0                  # Keep 0; set to 1 only for local breakpoints
       # ENCRYPTION_KEY is intentionally left out here.
-      # It must be supplied via .env (see .env.example) — never hardcoded.
-      # config.py already warns loudly if the default placeholder is used.
-
-    # Load secrets from a local .env file.
-    # Create this file from .env.example — it is gitignored.
-    # This is where ENCRYPTION_KEY should live in your local setup.
-    env_file:
-      - .env
+      # backend/config.py can read it, but the running app does not call that
+      # code. A .env file is therefore not required to start the container.
 
     # Volume mounts:
     # 1. logs/ — persist log files across container restarts.

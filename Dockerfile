@@ -1,6 +1,6 @@
 # ============================================================
 # Secure Apportionment System — Dockerfile
-# v0.1.0 | Flask Backend | AES-256-CBC | Huntington-Hill
+# v0.1.0 | Flask Backend | AES-256-GCM | Huntington-Hill
 # ============================================================
 
 # --- Stage 1: Builder ---

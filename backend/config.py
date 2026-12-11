@@ -22,9 +22,10 @@ class Config:
     @staticmethod
     def get_encryption_key():
         """Get encryption key, warn if using default"""
-        if Config.ENCRYPTION_KEY == 'your-secret-key-change-this':
-            print("⚠️  WARNING: Using default encryption key! Set ENCRYPTION_KEY env var")
-        return Config.ENCRYPTION_KEY
+        key = Config.ENCRYPTION_KEY
+        if not key or key == "your-secret-key-change-this":
+            print("WARNING: Set ENCRYPTION_KEY to a key you generated. The placeholder is public.")
+        return key
 
 class DevelopmentConfig(Config):
     """Development configuration"""

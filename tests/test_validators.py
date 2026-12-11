@@ -36,3 +36,23 @@ def test_invalid_seats_allocation():
     """Test invalid seat allocation (fewer seats than parties)"""
     is_valid, msg = validate_seats_allocation(3, 5)
     assert not is_valid
+
+
+def test_zero_votes_for_one_party_is_allowed():
+    is_valid, _msg = validate_csv_data({"A": 0, "B": 5})
+    assert is_valid
+
+
+def test_bool_votes_rejected():
+    is_valid, msg = validate_csv_data({"A": True})
+    assert not is_valid
+    assert "non-negative" in msg
+
+
+def test_seat_cap():
+    assert validate_seats_allocation(1000, 1)[0]
+    assert not validate_seats_allocation(1001, 1)[0]
+
+
+def test_zero_parties_rejected():
+    assert not validate_seats_allocation(10, 0)[0]

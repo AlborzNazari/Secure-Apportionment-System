@@ -48,8 +48,8 @@ flowchart TD
 
 Two things stand out in the diagram.
 The web path validates but never encrypts.
-The command-line path encrypts but never calls the validator.
-Section 6 lists these and other gaps.
+The command-line path encrypts. It rejects a bad CSV, a repeated name, negative votes, and too few seats. It does not apply the web app's 1,000-seat cap.
+Section 6 lists the gaps that remain.
 
 The desktop app (`launcher.py`) is a small window on top of the command-line path.
 It runs a packaged copy of `main.py` called `ApportionmentSys.exe` and shows its output.
@@ -116,6 +116,7 @@ These numbers come from running `huntington_hill()` on this input.
 `huntington_hill()` in `src/apportionment.py` keeps the scores in a **heap**.
 A heap is a structure that always hands you the biggest (or smallest) item quickly.
 Python's `heapq` gives the smallest item, so the code stores scores as negative numbers.
+The score it stores is `votes² / (n × (n + 1))`. That ranks parties in the same order as `votes / √(n × (n + 1))`, and it does not round. Float division can turn an exact tie into a false winner: `86 / √2` equals `3010 / √(49 × 50)`, but binary floating point makes the second look larger.
 After each seat it pushes the party back with its new score.
 
 Details worth knowing:
@@ -201,7 +202,7 @@ Anyone could change a seat count in `results.json.enc` by editing the first 16 b
 | Web CSV upload + seat calculation | `src/app.py` | `upload()` |
 | System info endpoint (`/api/info`) | `src/app.py` | `info()` |
 | Command-line entry point | `src/main.py` | `main()` |
-| Read CSV from disk | `src/apportionment.py` | `read_shares_from_csv()` |
+| Read CSV from disk | `src/apportionment.py` | `read_shares_from_csv()`, `parse_shares()` |
 | Huntington-Hill allocation | `src/apportionment.py` | `huntington_hill()` |
 | Check vote data | `src/validators.py` | `validate_csv_data()` |
 | Check seats vs. parties | `src/validators.py` | `validate_seats_allocation()` |
@@ -227,16 +228,14 @@ Anyone could change a seat count in `results.json.enc` by editing the first 16 b
 
 ---
 
-## 6. Gaps found while reading
+## 6. Gaps
 
-No code was changed. These are notes for later.
-
-1. **Web path skips encryption.** `upload()` never calls an encrypt function. The UI now says so plainly.
-2. **CLI path skips validation.** `main()` never calls `validate_csv_data()`.
-3. **`validate_seats_allocation()` is never called** anywhere outside tests.
+1. **Web path skips encryption.** `upload()` never calls an encrypt function. The UI says so plainly.
+2. **CLI does not call `validate_csv_data()`.** Bad rows, repeated names, and negative votes are rejected by `parse_shares()` and `huntington_hill()` instead. The web app's 1,000-seat cap is not applied on the command line.
+3. ~~`validate_seats_allocation()` is never called~~ — `upload()` calls it, so the web app refuses more than 1,000 seats and fewer seats than parties with votes.
 4. ~~`src/AES-256.py` cannot be imported~~ — removed; encryption now lives in `src/crypto.py`.
 5. ~~`tests/test.py` never ran~~ — its name did not match pytest's `test_*.py` pattern. Renamed to `tests/test_crypto.py`.
-6. **Fewer seats than parties crashes the web app** with a generic "Server error". The `ValueError` is caught by the catch-all handler.
-7. **A non-number in the web CSV** also gives a generic "Server error". The CLI reader skips such rows silently instead.
-8. **`docs/ ARCHITECTURE.md`** says the key is "never persisted to disk" and that every path validates and encrypts. The code does neither on every path. (The filename also starts with a space.)
-9. **Older docs describe CBC.** `docs/ ARCHITECTURE.md`, `ENCRYPTION.md`, `THREAT_MODEL.md` and `ssdlc.md` carry an "Outdated" note at the top.
+6. ~~Fewer seats than parties, or a non-number in the web CSV, returned a generic "Server error"~~ — both now return HTTP 400 with the reason. The CLI reader no longer skips bad rows.
+7. **`docs/ ARCHITECTURE.md`** says the key is "never persisted to disk" and that every path validates and encrypts. The code does neither on every path. (The filename also starts with a space.)
+8. **Older docs describe CBC.** `docs/ ARCHITECTURE.md`, `ENCRYPTION.md`, `THREAT_MODEL.md` and `ssdlc.md` carry an "Outdated" note at the top.
+9. **The key is still written to `key.bin`.** It is now owner-only (`0600`) on Unix, but anyone who can read that file can still re-seal an edited result.

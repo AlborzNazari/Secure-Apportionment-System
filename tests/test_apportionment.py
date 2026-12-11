@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from src.apportionment import huntington_hill
+from src.apportionment import huntington_hill, parse_shares, read_shares_from_csv
 
 DATA_DIR = Path(__file__).parent / "data"
 
@@ -99,3 +99,33 @@ def test_non_positive_seats_raises(total):
 
 def test_empty_input_returns_empty():
     assert huntington_hill({}, 10) == {}
+
+
+def test_exact_tie_is_not_lost_to_float_rounding():
+    """86/sqrt(2) equals 3010/sqrt(49*50). Float division makes B look strictly ahead."""
+    assert huntington_hill({"A": 86, "B": 3010}, 51) == {"A": 2, "B": 49}
+
+
+def test_exact_tie_follows_alphabetical_order():
+    assert huntington_hill({"Z": 86, "M": 3010}, 51) == {"Z": 1, "M": 50}
+
+
+def test_all_zero_votes_raise():
+    with pytest.raises(ValueError, match="No groups with votes"):
+        huntington_hill({"A": 0, "B": 0}, 5)
+
+
+def test_negative_votes_raise():
+    with pytest.raises(ValueError, match="non-negative"):
+        huntington_hill({"A": 100, "B": -1}, 5)
+
+
+@pytest.mark.parametrize("total", [1.5, True, "10"])
+def test_non_integer_seats_raise(total):
+    with pytest.raises(ValueError, match="positive integer"):
+        huntington_hill({"A": 10, "B": 10}, total)
+
+
+def test_non_integer_votes_raise():
+    with pytest.raises(ValueError, match="non-negative"):
+        huntington_hill({"A": 1.5}, 1)

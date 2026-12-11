@@ -169,7 +169,7 @@ Social_Democrats,244800`
         theory: 'Scale · Performance',
         annotation: {
             title: '8.24M Ballots — Performance & Threshold Test',
-            body: 'Twelve parties. 8,240,000 votes. 650 seats (UK House of Commons scale). In the project benchmark this takes about 0.17 ms: run time depends on parties and seats, not on how many votes there are. A 5% threshold (412k votes) would exclude seven of these parties; this tool applies none, so all twelve win seats.'
+            body: 'Twelve parties. 8,240,000 votes. 650 seats (UK House of Commons scale). Run time depends on parties and seats, not on how many votes there are. A 5% threshold (412k votes) would exclude seven of these parties; this tool applies none, so all twelve win seats.'
         },
         csv: `Group,Votes
 Labour_Alliance,2180000
@@ -263,7 +263,7 @@ function loadScenario(scenarioKey, dataset) {
 
     // Show file selected
     const fileSelected = document.getElementById('fileSelected');
-    fileSelected.innerHTML = `✓ &nbsp;<strong>${file.name}</strong> &nbsp;(${formatBytes(file.size)})`;
+    fileSelected.innerHTML = `✓ &nbsp;<strong>${escapeHtml(file.name)}</strong> &nbsp;(${formatBytes(file.size)})`;
     fileSelected.classList.remove('hidden');
 
     // Preview
@@ -320,7 +320,7 @@ const FILENAME_MAP = {
 };
 
 function setFile(file) {
-    fileSelected.innerHTML = `✓ &nbsp;<strong>${file.name}</strong> &nbsp;(${formatBytes(file.size)})`;
+    fileSelected.innerHTML = `✓ &nbsp;<strong>${escapeHtml(file.name)}</strong> &nbsp;(${formatBytes(file.size)})`;
     fileSelected.classList.remove('hidden');
 
     const reader = new FileReader();
@@ -352,6 +352,22 @@ function formatBytes(bytes) {
     return (bytes / 1024).toFixed(1) + ' KB';
 }
 
+function escapeHtml(value) {
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function csvCell(value) {
+    var text = String(value);
+    if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
+    if (/[",\r\n]/.test(text)) return '"' + text.replace(/"/g, '""') + '"';
+    return text;
+}
+
 function previewCSV(text) {
     const lines = text.trim().split('\n').slice(0, 8);
     if (lines.length < 2) return;
@@ -360,13 +376,13 @@ function previewCSV(text) {
     const rows = lines.slice(1);
 
     let html = '<table><thead><tr>';
-    headers.forEach(h => html += `<th>${h}</th>`);
+    headers.forEach(h => html += `<th>${escapeHtml(h)}</th>`);
     html += '</tr></thead><tbody>';
 
     rows.forEach(row => {
         const cells = row.split(',').map(c => c.trim());
         html += '<tr>';
-        cells.forEach(c => html += `<td>${c}</td>`);
+        cells.forEach(c => html += `<td>${escapeHtml(c)}</td>`);
         html += '</tr>';
     });
 
@@ -477,7 +493,7 @@ function displayResults(results, votes) {
 
         tbody += `
             <tr>
-                <td><span class="party-dot" style="background:${color}"></span>${party}</td>
+                <td><span class="party-dot" style="background:${color}"></span>${escapeHtml(party)}</td>
                 <td>
                     <div class="vote-bar-wrap">
                         ${partyVotes.toLocaleString()}
@@ -688,7 +704,14 @@ document.getElementById('downloadBtn').addEventListener('click', () => {
         const vp = ((v / totalVotes) * 100).toFixed(2);
         const sp = ((seats / totalSeats) * 100).toFixed(2);
         const diff = (parseFloat(sp) - parseFloat(vp)).toFixed(2);
-        csv += `${party},${v},${vp}%,${seats},${sp}%,${diff > 0 ? '+' : ''}${diff}%\n`;
+        csv += [
+            csvCell(party),
+            v,
+            `${vp}%`,
+            seats,
+            `${sp}%`,
+            `${diff > 0 ? '+' : ''}${diff}%`
+        ].join(',') + '\n';
     }
 
     const blob = new Blob([csv], { type: 'text/csv' });

@@ -39,9 +39,12 @@ def run_command():
         output = result.stdout if result.stdout else result.stderr
         output_text.config(state="normal")
         output_text.delete(1.0, tk.END)
-        output_text.insert(tk.END, output)
+        output_text.insert(tk.END, output or "")
         output_text.config(state="disabled")
-        status_label.config(text="Done. Results encrypted and saved.", fg="#3ecf8e")
+        if result.returncode == 0:
+            status_label.config(text="Done. Results encrypted and saved.", fg="#3ecf8e")
+        else:
+            status_label.config(text="The calculation failed.", fg="#ff5f5f")
     except Exception as e:
         status_label.config(text=f"Error: {e}", fg="#ff5f5f")
 
