@@ -6,7 +6,18 @@
 # --- Stage 1: Builder ---
 # Use a slim base to keep the final image lean.
 # Python 3.10 matches the version in your GitHub Actions CI (tests.yml).
-FROM python:3.10-slim AS builder
+#
+# Pull the Docker Official Image from mirror.gcr.io, not Docker Hub.
+# GitHub-hosted runners share egress IPs. Anonymous auth against
+# registry-1.docker.io intermittently dies with
+# "failed to authorize: DeadlineExceeded" before the build starts, and
+# public.ecr.aws meters those same IPs (HTTP 429). mirror.gcr.io is
+# Google's pull-through cache of the official library images: same tags
+# and digests, no account, no per-IP anonymous quota. It also applies to
+# local `docker build` / docker compose, which use this Dockerfile.
+# Override with: --build-arg PYTHON_IMAGE=python:3.10-slim
+ARG PYTHON_IMAGE=mirror.gcr.io/library/python:3.10-slim
+FROM ${PYTHON_IMAGE} AS builder
 
 # Prevent Python from writing .pyc files and buffering stdout/stderr.
 # Buffering off means logs appear immediately — critical for debugging
@@ -30,7 +41,7 @@ RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 # Start fresh from the same slim base. This image will NOT contain
 # pip, build tools, or any installation artifacts — only your app code
 # and the installed packages. Smaller attack surface, smaller image.
-FROM python:3.10-slim AS runtime
+FROM ${PYTHON_IMAGE} AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

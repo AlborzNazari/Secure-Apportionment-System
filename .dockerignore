@@ -40,7 +40,7 @@ logs/
 # Git history and CI config (not needed inside the container)
 .git/
 .github/
-.gitignore/
+.gitignore
 .gitattributes
 
 # Documentation (not needed at runtime)
