@@ -3,11 +3,14 @@
 # Secure Apportionment System — Docker Build & Publish
 # ============================================================
 # Triggers:
-#   - Every push to main (builds and pushes a 'latest' image)
+#   - Pull requests: build the runtime image and do not push
+#   - Every push to main (builds and pushes 'main' and 'latest')
 #   - Every version tag (v0.1.0, v0.2.0, ...) — pushes a tagged image
 #
 # Images are pushed to GitHub Container Registry (ghcr.io).
-# No Docker Hub account needed — uses your existing GitHub token.
+# No Docker Hub account or secret is required. The base image is
+# pulled from mirror.gcr.io (see the Dockerfile), and ghcr.io login
+# uses the automatic GITHUB_TOKEN.
 #
 # After a successful push, pull the image with:
 #   docker pull ghcr.io/alborznazari/secure-apportionment-system:latest
@@ -16,61 +19,75 @@
 name: Docker Build & Publish
 
 on:
+  pull_request:
   push:
     branches:
       - main
     tags:
       - "v*.*.*"   # matches v0.1.0, v0.2.0, etc.
 
+# A newer commit on the same pull request replaces the in-progress build.
+# Publishes to main and version tags are left to finish.
+concurrency:
+  group: docker-publish-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build-and-push:
     runs-on: ubuntu-latest
 
-    # Required to push to ghcr.io
+    # packages: write is required to push to ghcr.io. Pull requests only build.
     permissions:
       contents: read
       packages: write
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # Log in to GitHub Container Registry using the automatic GITHUB_TOKEN.
       # No secrets to manage — GitHub provides this token automatically.
+      # Pull requests do not push. Fork pull requests also cannot use
+      # packages: write, so skip the login there.
       - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # Extract metadata to auto-generate image tags and labels.
-      # On a tag push (v0.1.0): produces tags 'v0.1.0' and 'latest'
-      # On a branch push (main): produces tag 'latest'
+      # On a tag push (v0.1.0): produces semver tags, and 'latest' via flavor latest=auto.
+      # On a branch push (main): produces tags 'main' and 'latest'.
+      # On a pull request: produces 'pr-<number>' (build only; not pushed).
       - name: Extract Docker metadata
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=ref,event=branch
+            type=ref,event=pr
             type=raw,value=latest,enable={{is_default_branch}}
 
       # Build cache speeds up repeated builds significantly.
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
-      # Build the multi-stage Dockerfile and push to ghcr.io.
-      # Only the 'runtime' stage is pushed — the 'builder' stage stays local.
+      # Build the multi-stage Dockerfile. Only the 'runtime' stage is
+      # pushed — the 'builder' stage stays local. Pull requests build the
+      # same target with push disabled so a broken Dockerfile fails before merge.
+      # A GitHub Actions cache miss must not fail an otherwise good image.
       - name: Build and push Docker image
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: .
           target: runtime
-          push: true
+          push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-to: type=gha,mode=max,ignore-error=true
